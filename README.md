@@ -1,6 +1,6 @@
-# Voice Studio Local (v0.2.3)
+# Voice Studio Local (v0.3.0)
 
-Offline-first Windows desktop Text-to-Speech (TTS) studio built with **Tauri v2 + Rust + React (TypeScript + Tailwind CSS)**. Features a customizable dark slate/teal interface (`#0D1B22` / `#11222B` / `#2DD4BF`), light mode, direct Hugging Face model downloads with live speed & ETA, native ONNX Runtime (`DirectML` + CPU fallback), bundled SQLite storage, and an on-demand Python GPU sidecar for **AMD ROCm** and **NVIDIA CUDA**.
+Offline-first Windows desktop Text-to-Speech (TTS) studio built with **Tauri v2 + Rust + React (TypeScript + Tailwind CSS)**. Features **real native Rust 24 kHz Kokoro 82M & Piper VITS ONNX neural synthesis** on **DirectML GPU / CPU** (zero Python needed!), direct Hugging Face downloads with live speed & ETA, bundled SQLite storage, and an on-demand Python GPU sidecar auto-router for **Qwen3-TTS**, **Chatterbox**, **Indic Parler-TTS**, and `transformers` models on **AMD ROCm** or **NVIDIA CUDA**.
 
 Licensed under the [MIT License](./LICENSE).
 
@@ -19,8 +19,9 @@ Licensed under the [MIT License](./LICENSE).
 ## Usage Guide
 
 ### 1. Install & Launch (Windows)
-1. Download and run **`Voice Studio Local_0.2.3_x64-setup.exe`** from the GitHub Releases page (current-user NSIS installer — no admin UAC prompt required; includes `DirectML.dll`). An `.msi` installer is also available.
-2. Launch **Voice Studio Local** from the Start Menu or desktop shortcut.
+1. Download and run **`Voice Studio Local_0.3.0_x64-setup.exe`** from the GitHub Releases page (current-user NSIS installer — no admin UAC prompt required; includes `DirectML.dll`). An `.msi` installer is also available.
+2. **Required for Kokoro 82M / Piper ONNX phonemes:** install **eSpeak NG** (`winget install --id eSpeak-NG.eSpeak-NG --exact` or place `espeak-ng.exe` + `espeak-ng-data\` in `%LOCALAPPDATA%\VoiceStudioLocal\tools\espeak-ng\`). The app auto-detects `eSpeak NG` from `%LOCALAPPDATA%\VoiceStudioLocal\tools\espeak-ng\`, `C:\Program Files\eSpeak NG\`, and `PATH`.
+3. Launch **Voice Studio Local** from the Start Menu or desktop shortcut.
 3. On first launch, the app automatically initializes:
    - SQLite database: `%APPDATA%\com.voicestudiolocal.desktop\voice_studio_v2.db`
    - Models library: `%LOCALAPPDATA%\VoiceStudioLocal\models\library\`
@@ -86,8 +87,11 @@ Licensed under the [MIT License](./LICENSE).
   3. Open **More ▾ → Engine information**, set **Python / ROCm Venv Executable** to `<your-venv>\Scripts\python.exe`, and click **Save settings**.
   4. Selecting a PyTorch model spawns the sidecar on demand on `127.0.0.1:8765` (`cuda:0`, `bfloat16` when supported); switching back to an ONNX/built-in voice or exiting cleanly unloads and stops it.
 
-### 8. Current Implementation Notes
-- Downloaded `.onnx` models are loaded and verified natively via `ort` (`DirectML` with CPU fallback), and PyTorch/ROCm or CUDA environments are detected automatically by `backend/`. Dedicated tokenizer/phonemizer synthesis adapters for each third-party model family are not bundled yet, so actual audio synthesis currently falls back offline to Windows SAPI (`System.Speech`) processed with your Speed/Pitch/Volume/Pronunciation settings and logged transparently in the **Activity** tab.
+### 8. Real Neural Inference & Implementation Notes
+- **Kokoro 82M ONNX (all 54 voices, 24 kHz):** Runs **natively in Rust** (`src-tauri/src/tts_native.rs`) via `ort` **DirectML GPU** (automatic CPU fallback) + `eSpeak NG` IPA phonemes + `tokenizer.json` + `voices/*.bin` style vectors. Zero Python and zero SAPI fallback.
+- **Piper VITS ONNX:** Auto-detected for any `*.onnx` + `*.onnx.json` (`phoneme_id_map`) voice pack and executed natively in Rust (`ort` DirectML/CPU) + `eSpeak NG`.
+- **System SAPI (`System SAPI · Offline voices`):** Explicit zero-download fallback option — no longer disguised under neural models.
+- **PyTorch GPU sidecar (`backend/main.py`):** Auto-detects `qwen_tts`, `chatterbox`, `parler_tts` (Indic Parler-TTS), and `transformers` (`bark`, `speecht5`, `vits`) from `config.json` on `cuda:0` (`bfloat16` when supported). Install the corresponding engine package (`qwen-tts`, `chatterbox-tts`, `parler-tts`, or `transformers`) inside a Python 3.12 PyTorch ROCm/CUDA venv; if missing, the app surfaces a clear error instead of silently falling back to SAPI.
 - To enable native `MP3` encoding, install `ffmpeg` and ensure it is on your Windows `PATH`.
 
 ---
@@ -109,8 +113,8 @@ npm run tauri build   # Build release binary + NSIS .exe & MSI .msi installers
 ```
 
 Generated installers:
-- `src-tauri/target/release/bundle/nsis/Voice Studio Local_0.2.3_x64-setup.exe`
-- `src-tauri/target/release/bundle/msi/Voice Studio Local_0.2.3_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/Voice Studio Local_0.3.0_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/Voice Studio Local_0.3.0_x64_en-US.msi`
 
 ## Core Tauri Commands
 `list_models`, `add_featured_model`, `inspect_hf_repo`, `download_hf_files`, `verify_model_files`, `remove_model`, `generate_speech_onnx`, `manage_python_sidecar`, `pick_folder`, `db_clear_activity`.

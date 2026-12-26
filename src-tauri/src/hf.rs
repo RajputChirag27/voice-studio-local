@@ -147,7 +147,7 @@ fn classify_file(path: &str) -> (bool, String) {
 
 fn build_client() -> Result<Client, String> {
     Client::builder()
-        .user_agent("VoiceStudioLocal/0.2.3")
+        .user_agent("VoiceStudioLocal/0.3.0")
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {e}"))
 }
@@ -156,7 +156,7 @@ fn apply_auth(
     req: reqwest::RequestBuilder,
     token: Option<&str>,
 ) -> reqwest::RequestBuilder {
-    let req = req.header(USER_AGENT, "VoiceStudioLocal/0.2.3");
+    let req = req.header(USER_AGENT, "VoiceStudioLocal/0.3.0");
     if let Some(t) = token {
         let trimmed = t.trim();
         if !trimmed.is_empty() {

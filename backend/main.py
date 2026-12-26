@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -13,13 +14,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from audio_utils import analyze_and_waveform, apply_pitch_and_convert
-from engines import (
-    detect_hardware_and_rocm,
-    synthesize_windows_sapi,
-    unload_pytorch_cache,
-)
+from engines import detect_hardware_and_rocm, unload_pytorch_cache
 
-app = FastAPI(title="Voice Studio Local ROCm Sidecar", version="0.2.3")
+app = FastAPI(title="Voice Studio Local GPU Sidecar", version="0.3.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -53,12 +50,39 @@ class SynthesizeRequest(BaseModel):
     normalize: bool = True
 
 
+def _detect_model_family(model_dir: Path, model_id: str | None) -> str:
+    cfg_path = model_dir / "config.json"
+    if cfg_path.exists():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            mt = str(cfg.get("model_type", "")).lower()
+            archs = " ".join(str(a).lower() for a in cfg.get("architectures", []))
+            if "qwen" in mt or "qwen" in archs:
+                return "qwen_tts"
+            if "parler" in mt or "parler" in archs:
+                return "parler_tts"
+            if "chatterbox" in mt or "t3" in mt:
+                return "chatterbox"
+            if mt in {"bark", "speecht5", "vits", "musicgen"}:
+                return f"transformers:{mt}"
+        except Exception:
+            pass
+    mid = (model_id or "").lower()
+    if "qwen3" in mid or "qwen" in mid:
+        return "qwen_tts"
+    if "chatterbox" in mid:
+        return "chatterbox"
+    if "parler" in mid:
+        return "parler_tts"
+    return "unknown"
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "service": "voice-studio-local-sidecar",
-        "version": "0.2.3",
+        "version": "0.3.0",
         "pid": os.getpid(),
     }
 
@@ -81,50 +105,138 @@ def synthesize(req: SynthesizeRequest) -> dict[str, Any]:
     if not text:
         raise HTTPException(status_code=400, detail="Input text cannot be empty.")
 
-    if req.output_dir:
-        out_dir = Path(req.output_dir).expanduser()
-    else:
-        out_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "VoiceStudioLocal" / "outputs"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if not req.model_path or not Path(req.model_path).exists():
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Model '{req.model_id or 'selected model'}' is not downloaded locally yet. "
+                "Open Model Library to download it first."
+            ),
+        )
 
+    model_dir = Path(req.model_path)
+    family = _detect_model_family(model_dir, req.model_id)
+    hw = detect_hardware_and_rocm()
+
+    if not hw["torch_installed"]:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"PyTorch is not installed in the active Python environment ({hw['python_version']}). "
+                f"To run '{family}' models natively on your GPU, configure a Python 3.12 venv with "
+                "PyTorch ROCm (AMD) or CUDA (NVIDIA) in More -> Engine information."
+            ),
+        )
+
+    import numpy as np
+    import soundfile as sf
+    import torch  # type: ignore
+
+    device = req.device if (req.device.startswith("cuda") and torch.cuda.is_available()) else "cpu"
+    torch_dtype = (
+        torch.bfloat16
+        if device.startswith("cuda") and req.dtype == "bfloat16" and torch.cuda.is_bf16_supported()
+        else (torch.float16 if device.startswith("cuda") else torch.float32)
+    )
+
+    out_dir = (
+        Path(req.output_dir).expanduser()
+        if req.output_dir
+        else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "VoiceStudioLocal" / "outputs"
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     clip_id = str(uuid.uuid4())
     raw_wav = out_dir / f"speech_{timestamp}_{clip_id[:6]}.raw.wav"
     target_fmt = req.output_format.lower().strip().lstrip(".") or "wav"
     final_target = out_dir / f"speech_{timestamp}_{clip_id[:6]}.{target_fmt}"
 
-    hw = detect_hardware_and_rocm()
-    warning: str | None = None
-    device_used = f"{req.device} ({req.dtype})" if hw["gpu_available"] else "CPU"
-
-    # Attempt real PyTorch/ROCm model path notice (full Qwen3-TTS / Chatterbox adapters require
-    # installing PyTorch ROCm + model weights + transformers in the configured Python venv).
-    if not (hw["torch_installed"] and hw["gpu_available"]):
-        warning = (
-            "PyTorch/ROCm (device=cuda:0, bfloat16) is not installed in the active Python venv. "
-            "Synthesized locally via offline Windows SAPI fallback."
-        )
-        device_used = "CPU (SAPI fallback)"
-    elif not req.model_path or not Path(req.model_path).exists():
-        warning = (
-            "Model weights are not downloaded locally yet; synthesized via Windows SAPI fallback."
-        )
-        device_used = "CPU (SAPI fallback)"
-    else:
-        warning = (
-            f"ROCm {req.device}/{req.dtype} environment ready; using offline SAPI synthesis until a "
-            f"dedicated runner adapter for '{req.model_id or 'custom model'}' is installed."
-        )
-        device_used = f"{req.device} ({req.dtype}) -> SAPI fallback"
-
     try:
-        synth_meta = synthesize_windows_sapi(
-            text=text,
-            wav_path=raw_wav,
-            voice_name=req.speaker or req.voice_id,
-            speed=req.speed,
-            volume_pct=req.volume_pct,
-        )
+        samples: Any = None
+        sr: int = 24000
+        backend_used = family
+
+        if family == "parler_tts":
+            try:
+                from parler_tts import ParlerTTSForConditionalGeneration  # type: ignore
+                from transformers import AutoTokenizer  # type: ignore
+            except ImportError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Install 'parler-tts' and 'transformers' in your Python 3.12 GPU venv to run Indic Parler-TTS.",
+                ) from exc
+
+            model = ParlerTTSForConditionalGeneration.from_pretrained(str(model_dir), torch_dtype=torch_dtype).to(device)
+            tok = AutoTokenizer.from_pretrained(str(model_dir))
+            desc_tok = AutoTokenizer.from_pretrained(model.config.text_encoder._name_or_path)
+            desc = f"{(req.speaker or 'Rohit').split(' (')[0]} speaks clearly with natural expression in {req.language}."
+            input_ids = desc_tok(desc, return_tensors="pt").to(device)
+            prompt_ids = tok(text, return_tensors="pt").to(device)
+            with torch.no_grad():
+                gen = model.generate(
+                    input_ids=input_ids.input_ids,
+                    attention_mask=input_ids.attention_mask,
+                    prompt_input_ids=prompt_ids.input_ids,
+                    prompt_attention_mask=prompt_ids.attention_mask,
+                )
+            samples = gen.cpu().numpy().squeeze().astype(np.float32)
+            sr = int(model.config.sampling_rate)
+
+        elif family == "chatterbox":
+            try:
+                from chatterbox.tts import ChatterboxTTS  # type: ignore
+            except ImportError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Install 'chatterbox-tts' in your Python 3.12 GPU venv to run Chatterbox.",
+                ) from exc
+            model = ChatterboxTTS.from_pretrained(device=device)
+            wav_t = model.generate(text)
+            samples = wav_t.squeeze().cpu().numpy().astype(np.float32)
+            sr = int(model.sr)
+
+        elif family == "qwen_tts":
+            try:
+                from qwen_tts import Qwen3TTSModel  # type: ignore
+            except ImportError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Install 'qwen-tts' in your Python 3.12 GPU venv to run Qwen3-TTS.",
+                ) from exc
+            model = Qwen3TTSModel.from_pretrained(str(model_dir), device_map=device, dtype=torch_dtype)
+            wavs, sr = model.generate_custom_voice(
+                text=text,
+                language=req.language.split(" ")[0],
+                speaker=(req.speaker or "Vivian").split(" (")[0],
+            )
+            samples = np.asarray(wavs[0], dtype=np.float32)
+
+        elif family.startswith("transformers:"):
+            try:
+                from transformers import AutoProcessor, AutoModelForTextToWaveform  # type: ignore
+            except ImportError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Install 'transformers' in your Python 3.12 GPU venv to run this Hugging Face TTS model.",
+                ) from exc
+            proc = AutoProcessor.from_pretrained(str(model_dir))
+            model = AutoModelForTextToWaveform.from_pretrained(str(model_dir), torch_dtype=torch_dtype).to(device)
+            inputs = proc(text=text, return_tensors="pt").to(device)
+            with torch.no_grad():
+                out = model.generate(**inputs)
+            samples = out.cpu().numpy().squeeze().astype(np.float32)
+            sr = int(getattr(model.config, "sampling_rate", 24000))
+
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Unsupported PyTorch model architecture ('{family}') in '{model_dir.name}'. "
+                    "Supported families: qwen_tts, chatterbox, parler_tts, transformers (bark/speecht5/vits)."
+                ),
+            )
+
+        sf.write(str(raw_wav), samples, sr)
         final_path, conv_warning = apply_pitch_and_convert(
             input_wav=raw_wav,
             output_path=final_target,
@@ -132,8 +244,6 @@ def synthesize(req: SynthesizeRequest) -> dict[str, Any]:
             pitch_semitones=req.pitch,
             normalize=req.normalize,
         )
-        if conv_warning:
-            warning = f"{warning} {conv_warning}".strip() if warning else conv_warning
         audio_meta = analyze_and_waveform(final_path, bins=120)
     except HTTPException:
         raise
@@ -147,12 +257,11 @@ def synthesize(req: SynthesizeRequest) -> dict[str, Any]:
         "id": clip_id,
         "filename": final_path.name,
         "output_path": str(final_path),
-        "format": final_path.suffix.lstrip(".").lower(),
-        "backend_used": synth_meta["engine_used"],
-        "device_used": device_used,
-        "voice_used": synth_meta["voice_used"],
+        "format": final_path.suffix.lstrip(".").lower().upper(),
+        "backend_used": backend_used,
+        "device_used": f"{device} ({str(torch_dtype).replace('torch.', '')})",
         "elapsed_ms": elapsed_ms,
-        "warning": warning,
+        "warning": conv_warning,
         **audio_meta,
     }
 

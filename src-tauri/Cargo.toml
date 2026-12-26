@@ -1,6 +1,6 @@
 [package]
 name = "voice-studio-local"
-version = "0.2.3"
+version = "0.3.0"
 description = "Offline Windows desktop TTS Studio with native Rust/ONNX DirectML runtime, direct Hugging Face downloader, SQLite storage, and on-demand PyTorch/ROCm sidecar."
 authors = ["Voice Studio Local"]
 edition = "2021"

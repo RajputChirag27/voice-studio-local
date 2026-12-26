@@ -2,6 +2,7 @@ mod db;
 mod hf;
 mod onnx_engine;
 mod sidecar;
+mod tts_native;
 
 use db::{
     clear_activity, default_outputs_dir, delete_audio_history, delete_project, get_settings,

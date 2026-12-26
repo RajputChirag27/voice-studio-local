@@ -352,7 +352,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   act(() =>
                     onOpenInfoDialog(
                       "About Voice Studio Local",
-                      "Voice Studio Local v0.2.3\nHybrid Tauri v2 + Rust (ONNX Runtime / DirectML + SQLite) + On-demand Python/ROCm or CUDA sidecar."
+                      "Voice Studio Local v0.3.0\nNative Rust Kokoro 82M & Piper ONNX (DirectML/CPU) + on-demand Python GPU sidecar (ROCm/CUDA)."
                     )
                   )
                 }
