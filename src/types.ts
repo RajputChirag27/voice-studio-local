@@ -102,6 +102,13 @@ export interface HfDownloadProgress {
   error: string | null;
 }
 
+export interface TtsProgress {
+  percent: number;
+  stage: string;
+  chunk_index: number;
+  total_chunks: number;
+}
+
 export interface PronunciationEntry {
   word: string;
   replacement: string;

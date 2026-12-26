@@ -1,5 +1,6 @@
 use crate::db::local_app_root;
 use ort::{
+    environment::Environment,
     session::Session,
     value::Tensor,
 };
@@ -8,6 +9,21 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+
+static ORT_ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
+
+fn get_ort_env() -> Result<&'static Environment, String> {
+    ORT_ENV
+        .get_or_init(|| {
+            ort::init()
+                .with_name("voice-studio-local")
+                .build()
+                .map_err(|e| format!("ORT init failed: {e}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -386,14 +402,11 @@ fn load_voice_floats(voice_bin: &Path) -> Result<Vec<f32>, String> {
 }
 
 fn build_ort_session(onnx_path: &Path, prefer_directml: bool) -> Result<(Session, String, Option<String>), String> {
-    let env = ort::init()
-        .with_name("voice-studio-local")
-        .build()
-        .map_err(|e| format!("ORT init failed: {e}"))?;
+    let env = get_ort_env()?;
 
     if prefer_directml {
         let dml_res = (|| -> ort::Result<Session> {
-            let mut b = Session::builder(&env)?
+            let mut b = Session::builder(env)?
                 .with_execution_providers([
                     ort::ep::DirectML::default().build(),
                     ort::ep::CPU::default().build(),
@@ -405,7 +418,7 @@ fn build_ort_session(onnx_path: &Path, prefer_directml: bool) -> Result<(Session
             Ok(session) => return Ok((session, "DirectML (ONNX RT)".to_string(), None)),
             Err(dml_err) => {
                 let cpu_session = (|| -> ort::Result<Session> {
-                    let mut b = Session::builder(&env)?
+                    let mut b = Session::builder(env)?
                         .with_execution_providers([ort::ep::CPU::default().build()])?;
                     b.commit_from_file(onnx_path)
                 })()
@@ -420,7 +433,7 @@ fn build_ort_session(onnx_path: &Path, prefer_directml: bool) -> Result<(Session
     }
 
     let cpu_session = (|| -> ort::Result<Session> {
-        let mut b = Session::builder(&env)?
+        let mut b = Session::builder(env)?
             .with_execution_providers([ort::ep::CPU::default().build()])?;
         b.commit_from_file(onnx_path)
     })()
@@ -438,7 +451,9 @@ pub fn synthesize_kokoro_onnx(
     speaker: &str,
     speed: f32,
     prefer_directml: bool,
+    on_progress: &mut dyn FnMut(u8, &str, usize, usize),
 ) -> Result<NativeSynthOutput, String> {
+    on_progress(5, "Preparing voice & tokenizer...", 0, 0);
     let vocab = load_kokoro_vocab(tokenizer_path)?;
     let (voice_bin, voice_id) = resolve_kokoro_voice_bin(voices_dir, language, speaker)?;
     let voice_floats = load_voice_floats(&voice_bin)?;
@@ -452,7 +467,9 @@ pub fn synthesize_kokoro_onnx(
     if chunks.is_empty() {
         return Err("Script text cannot be empty.".to_string());
     }
+    let total_chunks = chunks.len();
 
+    on_progress(12, "Loading Kokoro ONNX session...", 0, total_chunks);
     let (mut session, mut device_used, mut warning) = build_ort_session(onnx_path, prefer_directml)?;
 
     let mut input_names: Vec<String> = session.inputs().iter().map(|i| i.name().to_string()).collect();
@@ -478,6 +495,15 @@ pub fn synthesize_kokoro_onnx(
     let pause_samples = vec![0.0_f32; 4320]; // 0.18s at 24 kHz
 
     for (idx, chunk) in chunks.iter().enumerate() {
+        let start_pct = (18 + (idx * 70) / total_chunks).min(88) as u8;
+        let done_pct = (18 + ((idx + 1) * 70) / total_chunks).min(88) as u8;
+        on_progress(
+            start_pct,
+            &format!("Synthesizing chunk {}/{}...", idx + 1, total_chunks),
+            idx + 1,
+            total_chunks,
+        );
+
         let trailing_punct = chunk.chars().last().filter(|c| matches!(c, '.' | '!' | '?' | ',' | ';'));
         let raw_ipa = phonemize_espeak(chunk, espeak_voice)?;
         let norm_ipa = normalize_kokoro_ipa(&raw_ipa, trailing_punct);
@@ -533,6 +559,12 @@ pub fn synthesize_kokoro_onnx(
 
         let chunk_audio: Vec<f32> = if let Some(dml_err) = need_cpu_fallback {
             // Runtime DirectML fallback (some GPU drivers reject dynamic STFT ops)
+            on_progress(
+                start_pct,
+                &format!("DirectML unsupported op — retrying chunk {}/{} on CPU...", idx + 1, total_chunks),
+                idx + 1,
+                total_chunks,
+            );
             let (cpu_sess, _, _) = build_ort_session(onnx_path, false)?;
             session = cpu_sess;
             device_used = "CPU (DirectML runtime fallback)".to_string();
@@ -570,6 +602,12 @@ pub fn synthesize_kokoro_onnx(
         if idx + 1 < chunks.len() {
             all_samples.extend_from_slice(&pause_samples);
         }
+        on_progress(
+            done_pct,
+            &format!("Synthesized chunk {}/{}", idx + 1, total_chunks),
+            idx + 1,
+            total_chunks,
+        );
     }
 
     if all_samples.is_empty() {
@@ -596,7 +634,9 @@ pub fn synthesize_piper_onnx(
     text: &str,
     speed: f32,
     prefer_directml: bool,
+    on_progress: &mut dyn FnMut(u8, &str, usize, usize),
 ) -> Result<NativeSynthOutput, String> {
+    on_progress(5, "Reading Piper config...", 0, 0);
     let raw = std::fs::read_to_string(config_path)
         .map_err(|e| format!("Failed reading Piper config JSON: {e}"))?;
     let cfg: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
@@ -636,12 +676,22 @@ pub fn synthesize_piper_onnx(
         }
     }
 
+    on_progress(12, "Loading Piper ONNX session...", 0, 0);
     let (mut session, device_used, warning) = build_ort_session(onnx_path, prefer_directml)?;
     let chunks = split_sentences(text, 280);
+    let total_chunks = chunks.len().max(1);
     let mut all_samples = Vec::new();
     let pause = vec![0.0_f32; (sample_rate / 5) as usize];
 
     for (idx, chunk) in chunks.iter().enumerate() {
+        let start_pct = (18 + (idx * 70) / total_chunks).min(88) as u8;
+        let done_pct = (18 + ((idx + 1) * 70) / total_chunks).min(88) as u8;
+        on_progress(
+            start_pct,
+            &format!("Synthesizing chunk {}/{}...", idx + 1, chunks.len()),
+            idx + 1,
+            chunks.len(),
+        );
         let ipa = phonemize_espeak(chunk, espeak_voice)?;
         let mut ids: Vec<i64> = Vec::new();
         if let Some(bos) = id_map.get(&'^') {
@@ -680,6 +730,12 @@ pub fn synthesize_piper_onnx(
         if idx + 1 < chunks.len() {
             all_samples.extend_from_slice(&pause);
         }
+        on_progress(
+            done_pct,
+            &format!("Synthesized chunk {}/{}", idx + 1, chunks.len()),
+            idx + 1,
+            chunks.len(),
+        );
     }
 
     if all_samples.is_empty() {

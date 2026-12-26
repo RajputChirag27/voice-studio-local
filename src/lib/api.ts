@@ -12,6 +12,7 @@ import type {
   ModelRecord,
   ProjectRecord,
   SidecarStatus,
+  TtsProgress,
   VerifyResult,
 } from "../types";
 
@@ -70,6 +71,10 @@ export const api = {
     listen<HfDownloadProgress>("hf-download-progress", (e) =>
       handler(e.payload)
     ),
+  onTtsProgress: (
+    handler: (progress: TtsProgress) => void
+  ): Promise<UnlistenFn> =>
+    listen<TtsProgress>("tts-progress", (e) => handler(e.payload)),
 
   // Model library helpers
   verifyModelFiles: (modelId: string) =>

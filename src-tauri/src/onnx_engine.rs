@@ -33,6 +33,14 @@ pub struct GenerateOnnxPayload {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct TtsProgress {
+    pub percent: u8,
+    pub stage: String,
+    pub chunk_index: usize,
+    pub total_chunks: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct GenerateSpeechResult {
     pub id: String,
     pub filename: String,
@@ -260,12 +268,22 @@ fn try_encode_mp3(wav_path: &Path, mp3_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn generate_speech_onnx(payload: GenerateOnnxPayload) -> Result<GenerateSpeechResult, String> {
+    generate_speech_onnx_with_progress(payload, &mut |_, _, _, _| {})
+}
+
+pub fn generate_speech_onnx_with_progress(
+    payload: GenerateOnnxPayload,
+    on_progress: &mut dyn FnMut(u8, &str, usize, usize),
+) -> Result<GenerateSpeechResult, String> {
     let start = Instant::now();
     let text = payload.text.trim();
     if text.is_empty() {
         return Err("Script text cannot be empty.".to_string());
     }
+
+    on_progress(3, "Preparing output folder...", 0, 0);
 
     let out_dir = payload
         .output_dir
@@ -291,8 +309,10 @@ pub fn generate_speech_onnx(payload: GenerateOnnxPayload) -> Result<GenerateSpee
 
     let mut warnings: Vec<String> = Vec::new();
     let (samples, sample_rate, backend_used, device_used) = if payload.model_id == "builtin-windows-sapi" {
+        on_progress(15, "Synthesizing via Windows SAPI...", 0, 0);
         let raw_wav = out_dir.join(format!("{base_name}_{}.raw.wav", &id[..6]));
         synthesize_sapi_wav(text, &raw_wav, &payload.speaker, payload.speed_pct)?;
+        on_progress(88, "Reading generated audio...", 0, 0);
         let (s, sr) = read_wav_mono(&raw_wav)?;
         let _ = std::fs::remove_file(&raw_wav);
         (s, sr, "windows_sapi".to_string(), "CPU".to_string())
@@ -326,6 +346,7 @@ pub fn generate_speech_onnx(payload: GenerateOnnxPayload) -> Result<GenerateSpee
                     &payload.speaker,
                     speed,
                     prefer_dml,
+                    on_progress,
                 )?;
                 if let Some(w) = res.warning {
                     warnings.push(w);
@@ -336,7 +357,14 @@ pub fn generate_speech_onnx(payload: GenerateOnnxPayload) -> Result<GenerateSpee
                 onnx_path,
                 config_path,
             } => {
-                let res = synthesize_piper_onnx(&onnx_path, &config_path, text, speed, prefer_dml)?;
+                let res = synthesize_piper_onnx(
+                    &onnx_path,
+                    &config_path,
+                    text,
+                    speed,
+                    prefer_dml,
+                    on_progress,
+                )?;
                 if let Some(w) = res.warning {
                     warnings.push(w);
                 }
@@ -351,6 +379,7 @@ pub fn generate_speech_onnx(payload: GenerateOnnxPayload) -> Result<GenerateSpee
         }
     };
 
+    on_progress(92, "Writing WAV & building waveform...", 0, 0);
     let (duration_sec, sr_out, channels, waveform) = write_and_analyze_mono(
         &samples,
         sample_rate,
@@ -364,6 +393,7 @@ pub fn generate_speech_onnx(payload: GenerateOnnxPayload) -> Result<GenerateSpee
     let mut final_format = "WAV".to_string();
 
     if payload.format.eq_ignore_ascii_case("mp3") {
+        on_progress(96, "Encoding MP3...", 0, 0);
         let mp3_path = final_wav.with_extension("mp3");
         match try_encode_mp3(&final_wav, &mp3_path) {
             Ok(()) => {
@@ -385,6 +415,8 @@ pub fn generate_speech_onnx(payload: GenerateOnnxPayload) -> Result<GenerateSpee
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "speech.wav".to_string());
+
+    on_progress(100, "Complete", 0, 0);
 
     Ok(GenerateSpeechResult {
         id,
@@ -417,21 +449,31 @@ mod tests {
         let model_dir = crate::db::models_library_dir().join("onnx-community_Kokoro-82M-v1.0-ONNX");
         assert!(model_dir.exists(), "Kokoro model dir missing: {:?}", model_dir);
         let out_dir = std::env::temp_dir().join("vsl_kokoro_test");
-        let res = generate_speech_onnx(GenerateOnnxPayload {
-            text: "Hello! This is real twenty four kilohertz neural speech from Kokoro eighty two M, running natively in Rust inside Voice Studio Local.".to_string(),
-            model_id: "kokoro-82m-onnx".to_string(),
-            model_name: "Kokoro 82M".to_string(),
-            model_path: Some(model_dir.to_string_lossy().to_string()),
-            speaker: "Bella (Female)".to_string(),
-            language: "English (American)".to_string(),
-            speed_pct: 0,
-            pitch_st: 0,
-            volume_pct: 0,
-            processing: "Auto GPU / ROCm".to_string(),
-            format: "WAV".to_string(),
-            output_dir: Some(out_dir.to_string_lossy().to_string()),
-        })
+        let mut seen_pcts: Vec<u8> = Vec::new();
+        let res = generate_speech_onnx_with_progress(
+            GenerateOnnxPayload {
+                text: "Hello! This is real twenty four kilohertz neural speech from Kokoro eighty two M, running natively in Rust inside Voice Studio Local.".to_string(),
+                model_id: "kokoro-82m-onnx".to_string(),
+                model_name: "Kokoro 82M".to_string(),
+                model_path: Some(model_dir.to_string_lossy().to_string()),
+                speaker: "Bella (Female)".to_string(),
+                language: "English (American)".to_string(),
+                speed_pct: 0,
+                pitch_st: 0,
+                volume_pct: 0,
+                processing: "Auto GPU / ROCm".to_string(),
+                format: "WAV".to_string(),
+                output_dir: Some(out_dir.to_string_lossy().to_string()),
+            },
+            &mut |pct, stage, chunk_idx, total_chunks| {
+                println!("  PROGRESS: {pct}% ({chunk_idx}/{total_chunks}) {stage}");
+                seen_pcts.push(pct);
+            },
+        )
         .expect("Real Kokoro synthesis failed");
+        assert!(seen_pcts.first().copied() == Some(3));
+        assert!(seen_pcts.last().copied() == Some(100));
+        assert!(seen_pcts.windows(2).all(|w| w[0] <= w[1]), "Progress regressed: {:?}", seen_pcts);
 
         println!("KOKORO_TEST_OK:");
         println!("  file: {}", res.output_path);
@@ -445,5 +487,42 @@ mod tests {
         assert!(res.sample_rate == 24000);
         assert!(res.duration_sec > 2.0);
         assert!(res.backend_used.contains("kokoro_onnx_rust"));
+
+        // Regression test: switching CPU -> DirectML in the same process must reuse the single ORT Environment
+        let res_cpu = generate_speech_onnx(GenerateOnnxPayload {
+            text: "CPU mode switch check.".to_string(),
+            model_id: "kokoro-82m-onnx".to_string(),
+            model_name: "Kokoro 82M".to_string(),
+            model_path: Some(model_dir.to_string_lossy().to_string()),
+            speaker: "Adam (Male)".to_string(),
+            language: "English (American)".to_string(),
+            speed_pct: 0,
+            pitch_st: 0,
+            volume_pct: 0,
+            processing: "CPU".to_string(),
+            format: "WAV".to_string(),
+            output_dir: Some(out_dir.to_string_lossy().to_string()),
+        })
+        .expect("Switching to CPU mode in same process failed");
+        println!("KOKORO_CPU_SWITCH_OK: {} | {} | {}s", res_cpu.backend_used, res_cpu.device_used, res_cpu.duration_sec);
+        assert!(res_cpu.device_used.contains("CPU"));
+
+        let res_dml = generate_speech_onnx(GenerateOnnxPayload {
+            text: "DirectML switch check.".to_string(),
+            model_id: "kokoro-82m-onnx".to_string(),
+            model_name: "Kokoro 82M".to_string(),
+            model_path: Some(model_dir.to_string_lossy().to_string()),
+            speaker: "Bella (Female)".to_string(),
+            language: "English (American)".to_string(),
+            speed_pct: 0,
+            pitch_st: 0,
+            volume_pct: 0,
+            processing: "DirectML".to_string(),
+            format: "WAV".to_string(),
+            output_dir: Some(out_dir.to_string_lossy().to_string()),
+        })
+        .expect("Switching back to DirectML in same process failed");
+        println!("KOKORO_DML_SWITCH_OK: {} | {} | {}s", res_dml.backend_used, res_dml.device_used, res_dml.duration_sec);
+        assert!(res_dml.duration_sec > 0.5);
     }
 }

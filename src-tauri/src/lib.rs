@@ -18,13 +18,14 @@ use hf::{
     DownloadHfPayload, DownloadResult, HfRepoInspection, VerifyResult,
 };
 use onnx_engine::{
-    generate_speech_onnx as ort_generate_speech, GenerateOnnxPayload, GenerateSpeechResult,
+    generate_speech_onnx_with_progress as ort_generate_speech_with_progress, GenerateOnnxPayload,
+    GenerateSpeechResult, TtsProgress,
 };
 use sidecar::{get_status, start_sidecar, stop_sidecar, SidecarState, SidecarStatus};
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
-use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 // ---- Required core commands ----
 
@@ -93,9 +94,24 @@ async fn generate_speech_onnx(
     payload: GenerateOnnxPayload,
 ) -> Result<GenerateSpeechResult, String> {
     let model_name = payload.model_name.clone();
-    let res = tauri::async_runtime::spawn_blocking(move || ort_generate_speech(payload))
-        .await
-        .map_err(|e| e.to_string())??;
+    let app_emit = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let mut emit_progress =
+            |percent: u8, stage: &str, chunk_index: usize, total_chunks: usize| {
+                let _ = app_emit.emit(
+                    "tts-progress",
+                    TtsProgress {
+                        percent,
+                        stage: stage.to_string(),
+                        chunk_index,
+                        total_chunks,
+                    },
+                );
+            };
+        ort_generate_speech_with_progress(payload, &mut emit_progress)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
 
     let db = app.state::<DbState>();
     let _ = log_activity(

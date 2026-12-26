@@ -36,6 +36,7 @@ import type {
   ProjectRecord,
   PronunciationEntry,
   SidecarStatus,
+  TtsProgress,
 } from "./types";
 
 type PrimaryTab = "script" | "audio";
@@ -119,6 +120,8 @@ const App: React.FC = () => {
   // Generation & Playback
   const [generating, setGenerating] = useState(false);
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [ttsProgress, setTtsProgress] = useState<TtsProgress | null>(null);
+  const progressClearTimerRef = useRef<number | null>(null);
   const [statusLine, setStatusLine] = useState("Ready · local processing");
   const [subStatusLine, setSubStatusLine] = useState(
     "Select a voice and click Generate speech"
@@ -193,9 +196,10 @@ const App: React.FC = () => {
     return { m, p, h, sc };
   }, []);
 
-  // Boot & subscribe to Hugging Face streaming download progress
+  // Boot & subscribe to Hugging Face streaming download and TTS synthesis progress
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
+    let unlistenHf: (() => void) | undefined;
+    let unlistenTts: (() => void) | undefined;
     (async () => {
       try {
         const { p, h } = await refreshAll();
@@ -224,13 +228,20 @@ const App: React.FC = () => {
         setReady(true);
       }
 
-      unlisten = await api.onHfDownloadProgress((prog) => {
+      unlistenHf = await api.onHfDownloadProgress((prog) => {
         setDownloadProgress((prev) => ({ ...prev, [prog.repo_id]: prog }));
+      });
+      unlistenTts = await api.onTtsProgress((prog) => {
+        setTtsProgress(prog);
       });
     })();
 
     return () => {
-      if (unlisten) unlisten();
+      if (unlistenHf) unlistenHf();
+      if (unlistenTts) unlistenTts();
+      if (progressClearTimerRef.current !== null) {
+        window.clearTimeout(progressClearTimerRef.current);
+      }
     };
   }, [refreshAll]);
 
@@ -388,25 +399,44 @@ const App: React.FC = () => {
   const runSynthesis = async (rawText: string, isPreview: boolean) => {
     const textToSpeak = applyPronunciations(rawText.trim(), pronunciations);
     if (!textToSpeak || !activeModel) return;
+    if (progressClearTimerRef.current !== null) {
+      window.clearTimeout(progressClearTimerRef.current);
+      progressClearTimerRef.current = null;
+    }
     if (isPreview) setPreviewBusy(true);
     else setGenerating(true);
 
     const effectiveProc = safeCpuMode ? "CPU" : processing;
     const effectiveOut = outputDir || settings.output_dir || paths.outputs_dir;
+    const useSidecar = activeModel.runtime === "pytorch" && !safeCpuMode;
 
+    setTtsProgress({
+      percent: 2,
+      stage: useSidecar
+        ? "Starting Python GPU sidecar..."
+        : "Preparing synthesis...",
+      chunk_index: 0,
+      total_chunks: 0,
+    });
     setStatusLine(
       isPreview ? "Generating voice preview..." : "Generating speech locally..."
     );
     setSubStatusLine(
-      activeModel.runtime === "pytorch" && !safeCpuMode
+      useSidecar
         ? "Routing to on-demand Python ROCm sidecar (device=cuda:0, bfloat16)..."
         : `Processing on ${effectiveProc} via native Rust runtime...`
     );
 
     try {
       let result;
-      if (activeModel.runtime === "pytorch" && !safeCpuMode) {
+      if (useSidecar) {
         setSidecarBusy(true);
+        setTtsProgress({
+          percent: 15,
+          stage: "Starting Python GPU sidecar...",
+          chunk_index: 0,
+          total_chunks: 0,
+        });
         const sc = await api.managePythonSidecar("start");
         setSidecar(sc);
         setSidecarBusy(false);
@@ -420,6 +450,12 @@ const App: React.FC = () => {
         } catch {
           // ignore
         }
+        setTtsProgress({
+          percent: 35,
+          stage: "Synthesizing on GPU sidecar...",
+          chunk_index: 0,
+          total_chunks: 0,
+        });
         const speedMul = Math.max(0.5, Math.min(2.0, 1 + speedPct / 100));
         result = await sidecarSynthesize(sc.url, {
           text: textToSpeak,
@@ -486,6 +522,16 @@ const App: React.FC = () => {
       setActiveAudio(saved);
       setPrimaryTab("audio");
       setAudioSubTab("playback");
+      setTtsProgress({
+        percent: 100,
+        stage: `Saved in ${(result.elapsed_ms / 1000).toFixed(1)} s`,
+        chunk_index: 0,
+        total_chunks: 0,
+      });
+      progressClearTimerRef.current = window.setTimeout(() => {
+        setTtsProgress(null);
+        progressClearTimerRef.current = null;
+      }, 1800);
       setStatusLine(`Saved ${saved.filename}`);
       setSubStatusLine(
         result.warning
@@ -501,6 +547,7 @@ const App: React.FC = () => {
       setActivity(a);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      setTtsProgress(null);
       setStatusLine(`Error: ${msg}`);
       setSubStatusLine("Check More -> Engine information or Model Library.");
     } finally {
@@ -1162,8 +1209,9 @@ const App: React.FC = () => {
         statusLine={statusLine}
         subStatusLine={subStatusLine}
         summary={bottomSummary}
-        busy={generating}
+        busy={generating || previewBusy}
         canGenerate={Boolean(script.trim() && activeModel)}
+        progress={ttsProgress}
         onGenerate={() => void runSynthesis(script, false)}
       />
 
