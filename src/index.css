@@ -1,0 +1,218 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+html.dark {
+  --vs-bg: #0d1b22;
+  --vs-panel: #11222b;
+  --vs-panel-alt: #0f1f27;
+  --vs-input: #0a161c;
+  --vs-border: #203b48;
+  --vs-border-strong: #2d5162;
+  --vs-accent: #2dd4bf;
+  --vs-accent-hover: #5eead4;
+  --vs-secondary: #0ea5e9;
+  --vs-accent-soft: #143d41;
+  --vs-accent-text: #06181c;
+  --vs-selection-bg: #2dd4bf;
+  --vs-selection-fg: #06181c;
+  --vs-text: #e6f0f3;
+  --vs-text-muted: #9ab2bc;
+  --vs-text-dim: #6f8a96;
+  --vs-btn: #162a34;
+  --vs-btn-hover: #1d3845;
+  --vs-danger: #f87171;
+  --vs-font-primary: "Segoe UI", system-ui, sans-serif;
+  --vs-font-secondary: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --vs-font-size: 13px;
+}
+
+html.light {
+  --vs-bg: #eef3f6;
+  --vs-panel: #ffffff;
+  --vs-panel-alt: #f6f9fb;
+  --vs-input: #f8fbfd;
+  --vs-border: #c8d6de;
+  --vs-border-strong: #8ea6b3;
+  --vs-accent: #0d9488;
+  --vs-accent-hover: #0f766e;
+  --vs-secondary: #0284c7;
+  --vs-accent-soft: rgba(13, 148, 136, 0.16);
+  --vs-accent-text: #ffffff;
+  --vs-selection-bg: #0d9488;
+  --vs-selection-fg: #ffffff;
+  --vs-text: #0f2027;
+  --vs-text-muted: #3f5864;
+  --vs-text-dim: #5c7582;
+  --vs-btn: #e7eff4;
+  --vs-btn-hover: #d8e5ed;
+  --vs-danger: #dc2626;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--vs-bg);
+    color: var(--vs-text);
+    font-family: var(--vs-font-primary);
+    font-size: var(--vs-font-size);
+  }
+
+  .font-mono,
+  pre,
+  code {
+    font-family: var(--vs-font-secondary);
+  }
+
+  /* High-contrast selection — white text in light mode as requested */
+  ::selection,
+  textarea::selection,
+  input::selection {
+    background-color: var(--vs-selection-bg) !important;
+    color: var(--vs-selection-fg) !important;
+  }
+
+  html.light ::selection,
+  html.light textarea::selection,
+  html.light input::selection {
+    background-color: var(--vs-accent) !important;
+    color: #ffffff !important;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--vs-input);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--vs-border-strong);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--vs-accent);
+  }
+
+  /* Crisp rectangular sliders matching screenshot */
+  input[type="range"].vs-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 8px;
+    background: #2f434c;
+    border-radius: 1px;
+    outline: none;
+    cursor: pointer;
+  }
+  html.light input[type="range"].vs-slider {
+    background: #c1d1da;
+  }
+  input[type="range"].vs-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 10px;
+    height: 14px;
+    background: var(--vs-accent);
+    border: 1px solid rgba(0, 0, 0, 0.25);
+    border-radius: 1px;
+    cursor: pointer;
+  }
+  input[type="range"].vs-slider::-webkit-slider-thumb:hover {
+    background: var(--vs-accent-hover);
+  }
+
+  /* Custom radio buttons matching Output card screenshot */
+  input[type="radio"].vs-radio {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    border: 2px solid var(--vs-text-dim);
+    background: transparent;
+    cursor: pointer;
+    position: relative;
+    transition: border-color 120ms ease;
+  }
+  input[type="radio"].vs-radio:checked {
+    border-color: var(--vs-accent);
+    background-color: var(--vs-accent);
+    box-shadow: inset 0 0 0 2.5px var(--vs-panel);
+  }
+}
+
+@layer components {
+  .vs-panel {
+    background-color: var(--vs-panel);
+    border: 1px solid var(--vs-border);
+  }
+
+  .vs-input {
+    width: 100%;
+    background-color: var(--vs-input);
+    border: 1px solid var(--vs-border-strong);
+    color: var(--vs-text);
+    border-radius: 2px;
+    padding: 0.42rem 0.65rem;
+    font-family: var(--vs-font-primary);
+    font-size: inherit;
+    outline: none;
+    transition: border-color 120ms ease;
+  }
+  .vs-input:focus {
+    border-color: var(--vs-accent);
+  }
+  .vs-input::placeholder {
+    color: var(--vs-text-dim);
+  }
+
+  .vs-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    background-color: var(--vs-btn);
+    border: 1px solid var(--vs-border-strong);
+    color: var(--vs-text);
+    border-radius: 2px;
+    padding: 0.38rem 0.8rem;
+    font-size: 0.94em;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  .vs-btn:hover:not(:disabled) {
+    background-color: var(--vs-btn-hover);
+    border-color: var(--vs-accent);
+  }
+  .vs-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .vs-btn-accent {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    background-color: var(--vs-accent);
+    border: 1px solid var(--vs-accent);
+    color: var(--vs-accent-text);
+    border-radius: 2px;
+    padding: 0.42rem 1rem;
+    font-size: 0.94em;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+  .vs-btn-accent:hover:not(:disabled) {
+    background-color: var(--vs-accent-hover);
+  }
+  .vs-btn-accent:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}

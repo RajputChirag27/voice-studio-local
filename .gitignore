@@ -1,0 +1,38 @@
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+*.part
+
+# Python
+backend/.venv/
+backend/venv/
+backend/__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Tauri / Rust
+src-tauri/target/
+src-tauri/gen/
+
+# Local runtime data & generated audio
+*.db
+*.db-shm
+*.db-wal
+*.wav
+*.mp3
+*.flac
+*.ogg
+outputs/
+models/

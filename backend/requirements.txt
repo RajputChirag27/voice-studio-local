@@ -1,0 +1,14 @@
+# On-demand FastAPI/ROCm sidecar dependencies
+# Do NOT overwrite an existing PyTorch/ROCm installation in your venv.
+fastapi>=0.115.0
+uvicorn>=0.32.0
+pydantic>=2.9.0
+huggingface_hub>=0.26.0
+soundfile>=0.12.1
+pydub>=0.25.1
+numpy>=1.26.0
+audioop-lts>=0.2.1; python_version >= "3.13"
+
+# Optional heavy PyTorch/ROCm models (install inside your ROCm venv separately):
+#   pip install transformers accelerate safetensors
+#   # Plus PyTorch ROCm build matching your AMD Radeon RX 6700 XT / ROCm 7.2 driver

@@ -1,0 +1,227 @@
+export interface FeaturedModelItem {
+  id: string;
+  name: string;
+  publisher: string;
+  tagline: string;
+  description: string;
+  repoId: string;
+  kind: "builtin" | "engine"; // "Built in" | "One-click engine"
+  runtime: "onnx" | "pytorch";
+  languageBadge: string;
+  sizeLabel: string;
+  sizeBytes: number;
+  hardwareBadge: string;
+  runsOn: string;
+  licence: string;
+  commercialUse: boolean;
+  requiresToken?: boolean;
+  languages: string[];
+  speakers: string[];
+}
+
+export const FEATURED_MODELS: FeaturedModelItem[] = [
+  {
+    id: "featured-kitten-tts-2-mini",
+    name: "Kitten TTS 2 Mini",
+    publisher: "KittenML",
+    tagline: "Tiny, fast voices for any PC",
+    description:
+      "Natural voices in 14 languages from an 82M-parameter model. Runs well on the CPU and faster with GPU acceleration via ONNX Runtime.",
+    repoId: "KittenML/kitten-tts-2-mini",
+    kind: "builtin",
+    runtime: "onnx",
+    languageBadge: "14 languages",
+    sizeLabel: "144 MB",
+    sizeBytes: 150_994_944,
+    hardwareBadge: "CPU or GPU (DirectML)",
+    runsOn: "CPU / DirectML",
+    licence: "Apache 2.0 model",
+    commercialUse: true,
+    languages: [
+      "English (American)",
+      "English (British)",
+      "Spanish",
+      "French",
+      "German",
+      "Hindi",
+      "Italian",
+      "Portuguese",
+    ],
+    speakers: ["Bella (Female)", "Luna (Female)", "Leo (Male)", "Jasper (Male)"],
+  },
+  {
+    id: "featured-libra-tts",
+    name: "Libra TTS",
+    publisher: "Ekam",
+    tagline: "Expressive voices with speaking styles",
+    description:
+      "Eight voices in 15 languages, including Hindi, Punjabi, Bengali and Urdu, with 12 speaking styles such as calm, cheerful, whispering and documentary.",
+    repoId: "Ekam/Libra-TTS",
+    kind: "builtin",
+    runtime: "onnx",
+    languageBadge: "15 languages",
+    sizeLabel: "1.6 GB",
+    sizeBytes: 1_717_986_918,
+    hardwareBadge: "CPU or GPU (DirectML)",
+    runsOn: "CPU / DirectML",
+    licence: "Apache 2.0 model",
+    commercialUse: true,
+    languages: [
+      "English (American)",
+      "Hindi",
+      "Punjabi",
+      "Bengali",
+      "Urdu",
+      "Spanish",
+      "French",
+    ],
+    speakers: ["Aria (Calm)", "Dev (Documentary)", "Mira (Cheerful)", "Kabir (Warm)"],
+  },
+  {
+    id: "featured-chatterbox-multilingual",
+    name: "Chatterbox Multilingual",
+    publisher: "Resemble AI",
+    tagline: "Studio-quality speech and voice cloning",
+    description:
+      "Natural, expressive speech in 23 languages. Clone a voice from a clean 10 to 20 second recording of someone who agreed to it via the on-demand ROCm sidecar.",
+    repoId: "ResembleAI/chatterbox",
+    kind: "engine",
+    runtime: "pytorch",
+    languageBadge: "23 languages",
+    sizeLabel: "3.0 GB + engine",
+    sizeBytes: 3_221_225_472,
+    hardwareBadge: "GPU recommended (6 GB+)",
+    runsOn: "AMD ROCm / GPU 6 GB+",
+    licence: "MIT model",
+    commercialUse: true,
+    languages: [
+      "English (American)",
+      "Hindi",
+      "Spanish",
+      "French",
+      "German",
+      "Japanese",
+      "Korean",
+      "Chinese",
+    ],
+    speakers: ["Default Studio (Neutral)", "Expressive Host (Female)", "Narrator (Male)"],
+  },
+  {
+    id: "featured-indic-parler-tts",
+    name: "Indic Parler-TTS",
+    publisher: "AI4Bharat",
+    tagline: "Indian languages with named speakers",
+    description:
+      "69 named speakers across Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam and more, with the speaking style set by a short description.",
+    repoId: "ai4bharat/indic-parler-tts",
+    kind: "builtin",
+    runtime: "pytorch",
+    languageBadge: "18 speaker-language presets",
+    sizeLabel: "3.5 GB",
+    sizeBytes: 3_758_096_384,
+    hardwareBadge: "GPU recommended (4 GB+)",
+    runsOn: "AMD ROCm / GPU 4 GB+",
+    licence: "Apache 2.0 model",
+    commercialUse: true,
+    requiresToken: true,
+    languages: [
+      "Hindi",
+      "Tamil",
+      "Telugu",
+      "Bengali",
+      "Marathi",
+      "Gujarati",
+      "Kannada",
+      "Malayalam",
+      "English (Indian)",
+    ],
+    speakers: ["Rohit (Hindi)", "Divya (Hindi)", "Arjun (Tamil)", "Ananya (Gujarati)"],
+  },
+  {
+    id: "featured-chatterbox-onnx",
+    name: "Chatterbox Multilingual (ONNX)",
+    publisher: "onnx-community",
+    tagline: "ONNX export for DirectML / CPU without Python",
+    description:
+      "Community ONNX export of Chatterbox Multilingual designed to run locally via ONNX Runtime with DirectML acceleration or CPU fallback.",
+    repoId: "onnx-community/chatterbox-multilingual-ONNX",
+    kind: "builtin",
+    runtime: "onnx",
+    languageBadge: "23 languages",
+    sizeLabel: "ONNX variants",
+    sizeBytes: 1_503_238_553,
+    hardwareBadge: "CPU or DirectML",
+    runsOn: "CPU / DirectML",
+    licence: "MIT model",
+    commercialUse: true,
+    languages: ["English (American)", "Hindi", "Spanish", "French", "German", "Japanese"],
+    speakers: ["Default Studio (Neutral)"],
+  },
+  {
+    id: "kokoro-82m-onnx",
+    name: "Kokoro 82M · starter voices",
+    publisher: "hexgrad / onnx-community",
+    tagline: "Crisp studio voices in a tiny ONNX pack",
+    description:
+      "Lightweight 82M-parameter ONNX model with warm, natural narration voices suited for offline desktop workflows.",
+    repoId: "onnx-community/Kokoro-82M-v1.0-ONNX",
+    kind: "builtin",
+    runtime: "onnx",
+    languageBadge: "8 languages",
+    sizeLabel: "317 MB",
+    sizeBytes: 332_398_592,
+    hardwareBadge: "CPU or DirectML",
+    runsOn: "CPU / DirectML",
+    licence: "Apache 2.0 model",
+    commercialUse: true,
+    languages: [
+      "English (American)",
+      "English (British)",
+      "Spanish",
+      "French",
+      "Hindi",
+      "Italian",
+    ],
+    speakers: ["Bella (Female)", "Heart (Female)", "Sarah (Female)", "Adam (Male)"],
+  },
+  {
+    id: "qwen3-tts-1.7b",
+    name: "Qwen3-TTS 1.7B · CustomVoice",
+    publisher: "Qwen",
+    tagline: "High-fidelity multilingual neural TTS",
+    description:
+      "Flagship 1.7B speech synthesis model running on the on-demand Python ROCm sidecar with device=cuda:0 and bfloat16 on AMD GPUs.",
+    repoId: "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    kind: "engine",
+    runtime: "pytorch",
+    languageBadge: "7 languages",
+    sizeLabel: "3.40 GB",
+    sizeBytes: 3_650_722_201,
+    hardwareBadge: "AMD ROCm / GPU 8 GB+",
+    runsOn: "AMD ROCm / GPU 8 GB+",
+    licence: "Apache 2.0 model",
+    commercialUse: true,
+    languages: ["English (American)", "Chinese", "Japanese", "Korean", "French", "Spanish"],
+    speakers: ["Vivian (Female)", "Serena (Female)", "Ryan (Male)", "Dylan (Male)"],
+  },
+  {
+    id: "piper-en-ljspeech",
+    name: "Piper EN · LJ Speech",
+    publisher: "rhasspy",
+    tagline: "Ultra-lightweight instant offline voice",
+    description:
+      "Classic VITS ONNX voice optimized for fast, low-memory local speech synthesis on any Windows PC.",
+    repoId: "rhasspy/piper-voices",
+    kind: "builtin",
+    runtime: "onnx",
+    languageBadge: "1 language",
+    sizeLabel: "64 MB",
+    sizeBytes: 67_108_864,
+    hardwareBadge: "CPU or DirectML",
+    runsOn: "CPU / DirectML",
+    licence: "MIT model",
+    commercialUse: true,
+    languages: ["English (American)"],
+    speakers: ["LJ Speech (Female)"],
+  },
+];

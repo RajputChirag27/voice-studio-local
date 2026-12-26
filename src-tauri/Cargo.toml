@@ -1,0 +1,26 @@
+[package]
+name = "voice-studio-local"
+version = "0.2.3"
+description = "Offline Windows desktop TTS Studio with native Rust/ONNX DirectML runtime, direct Hugging Face downloader, SQLite storage, and on-demand PyTorch/ROCm sidecar."
+authors = ["Voice Studio Local"]
+edition = "2021"
+
+[lib]
+name = "voice_studio_local_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "native-tls"] }
+tokio = { version = "1", features = ["fs", "io-util", "rt-multi-thread", "macros"] }
+futures-util = "0.3"
+hound = "3.5"
+ort = { version = "=2.0.0-rc.15", features = ["directml"] }
